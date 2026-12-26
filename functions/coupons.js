@@ -11,7 +11,11 @@ function normalize(input){
 }
 function terms(code,doc,now,platform,uid){
  if(!doc)fail(campaigns[code]?'closed':'invalid');
- if(doc[platform]!==true||!Number.isSafeInteger(doc.start)||!Number.isSafeInteger(doc.end)||now<doc.start||now>=doc.end)fail('closed');
+ if(doc[platform]!==true||!Number.isSafeInteger(doc.start)||now<doc.start)fail('closed');
+ // Only an explicit, unambiguous opt-in can remove the end date for this first-purchase offer.
+ if(doc.openEnded===true){
+  if(code!=='MANGO20'||doc.end!==null)fail('closed');
+ }else if(!Number.isSafeInteger(doc.end)||now>=doc.end)fail('closed');
  if(doc.live!==true&&!(Array.isArray(doc.testers)&&doc.testers.includes(uid)))fail('closed');
  const c=campaigns[code]||doc;
  if(platform==='android'&&c.kind==='gift'&&['characterSingleSlots','townSlotPacks','diamondBonus'].includes(c.field)&&Number.isSafeInteger(c.amount)&&c.amount>=1&&c.amount<=100)

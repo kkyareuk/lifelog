@@ -24,6 +24,15 @@ const claim=expected=>redeem(db,'a',{code:expected.code,action:'claim',expected}
  for(const [k,v] of [['applePurchases/1',{environment:'Production'}],['playPurchases/1',{}],['paymentOrders/1',{status:'DONE'}]]){
   rows.set(k,{...v,uid:'a'});await assert.rejects(preview(),/paid/);rows.delete(k);
  }
+ const ongoing={...window,openEnded:true,end:null};
+ const future=window.end+365*86400000;
+ const ongoingOffer=terms('MANGO20',ongoing,future,'android','a');
+ assert.equal(ongoingOffer.percent,20);assert.equal(ongoingOffer.first,true);
+ for(const patch of [{end:undefined},{end:window.end},{openEnded:false},{openEnded:'true'},{start:future+1},{android:false},{live:false}]){
+  assert.throws(()=>terms('MANGO20',{...ongoing,...patch},future,'android','a'),/closed/);
+ }
+ assert.throws(()=>terms('GIFT',{...ongoing,kind:'gift',amount:1,field:'characterSingleSlots'},future,'android','a'),/closed/);
+ rows.set('couponCampaigns/MANGO20',ongoing);
  const c=await preview();assert.equal(c.percent,20);
  await assert.rejects(claim({...c,percent:10}),/closed/);
  const attempts=await Promise.allSettled([claim(c),claim(c)]);
