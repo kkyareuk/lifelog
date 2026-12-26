@@ -1,0 +1,70 @@
+// From the repo root: firebase emulators:exec --only firestore --project demo-coupon535 "node scripts/test-coupon-firestore.cjs"
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const http=require('node:http');
+const {once}=require('node:events');
+const fromFunctions=require('node:module').createRequire(require.resolve('../functions/package.json'));
+const project='demo-coupon535';
+const host=process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(host||'',/^(127\.0\.0\.1|localhost):\d+$/,'Local Firestore emulator required');
+process.env.GCLOUD_PROJECT=project;
+process.env.GOOGLE_CLOUD_PROJECT=project;
+process.env.FIREBASE_CONFIG=JSON.stringify({projectId:project});
+const {google}=fromFunctions('googleapis');
+let receipt;
+google.androidpublisher=()=>({purchases:{products:{
+ get:async()=>({data:receipt}), consume:async()=>{}
+}}});
+const {api,couponApi}=require('../functions');
+const db=fromFunctions('firebase-admin/firestore').getFirestore();
+const uid=randomUUID();
+fromFunctions('firebase-admin/auth').getAuth().verifyIdToken=async()=>({uid});
+const server=http.createServer((req,res)=>(req.url.endsWith('/coupons')?couponApi:api)(req,res));
+async function main(){
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ const url='http://127.0.0.1:'+server.address().port;
+ async function post(path,body){
+  const r=await fetch(url+path,{method:'POST',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},body:JSON.stringify(body)});
+  return r.json();
+ }
+ const coupon=(code,expected)=>post('/android/coupons',{action:expected?'claim':'preview',code,expected});
+ const user=db.doc('users/'+uid);
+ const config={start:Date.now()-60000,end:Date.now()+3600000,android:true,live:false,testers:[uid]};
+ await user.set({entitlements:{characterSingleSlots:3,other:42}});
+ await db.doc('couponCampaigns/MANGO20').set(config);
+ await db.doc('couponCampaigns/GIFT').set({...config,kind:'gift',field:'characterSingleSlots',amount:1});
+ const gift=await coupon('GIFT');
+ assert.equal(gift.amount,1);
+ const batch=await Promise.all(Array.from({length:4},()=>coupon('GIFT',gift)));
+ assert.equal(batch.filter(r=>r.error==='used').length,3);
+ const check=async n=>{
+  const {entitlements:e}=(await user.get()).data();
+  assert.equal(e.characterSingleSlots,n);
+  assert.equal(e.other,42);
+ };
+ await check(4);
+ const c=await coupon('MANGO20');
+ assert.equal(c.percent,20);
+ const both=await Promise.all([coupon('MANGO20',c),coupon('MANGO20',c)]);
+ assert.equal(both.filter(r=>r.error==='busy').length,1);
+ const order=both.find(r=>r.attempt);
+ receipt={purchaseState:0,quantity:1,obfuscatedExternalAccountId:order.accountId,obfuscatedExternalProfileId:order.attempt};
+ const purchase={packageName:'com.drawervillage.app',productId:c.productId,purchaseToken:randomUUID()};
+ const pay=()=>post('/play-billing/verify',purchase);
+ const pair=await Promise.all([pay(),pay()]);
+ assert(pair.every(r=>r.verified));
+ assert.equal(pair.filter(r=>r.alreadyApplied).length,1);
+ await check(5);
+ assert.equal((await coupon('MANGO20')).error,'used');
+ const claimed=await db.doc('couponAccounts/'+uid+'/claims/MANGO20').get();
+ assert.equal(claimed.data().productId,c.productId);
+ // Disable the campaign mid-checkout and reject an expired quote without granting a gift.
+ await db.doc('couponCampaigns/GIFT2').set({...config,kind:'gift',field:'characterSingleSlots',amount:2});
+ const quote=await coupon('GIFT2');
+ await db.doc('couponCampaigns/GIFT2').update({android:false});
+ assert.equal((await coupon('GIFT2',quote)).error,'closed');
+ await check(5);
+ console.log('PASS Firestore: parallel gifts, paid checkout lock, duplicate receipt, campaign shutdown, entitlement preservation');
+}
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{server.close();await db.terminate()});
