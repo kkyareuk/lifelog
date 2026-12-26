@@ -1,3 +1,4 @@
+import {mountCoupons} from './shop-coupons.js';
 import {installCharacterGrowth,completeGrowthTask} from './character-growth-ui.js';
 import './gathering-ui.js';
 import {clothingHelpMarkup,bindClothingHelp} from './clothing-help.js';
@@ -2838,6 +2839,8 @@ function bind(){
     writeCart(cart);
     return true;
   };
+  const couponHost=document.querySelector("[data-coupon-host]");
+  if(couponHost)mountCoupons(couponHost,state.uiLanguage,showToast);
   const playButtons=$$("[data-play-purchase]");
   $$('[data-drawer-shop-tab]').forEach(button=>button.onclick=()=>{setNativeShopSection(button.dataset.drawerShopTab);render()});
   const playText=text=>({"구매하기":["Buy","購入"],"결제창 여는 중…":["Opening checkout…","決済画面を開いています…"],"이미 구매함":["Already owned","購入済み"],"현재 구매할 수 없음":["Currently unavailable","現在購入できません"],"상품 준비 중":["Coming soon","準備中"],"잠시 후 다시 시도해 주세요":["Please try again shortly","しばらくしてから再度お試しください"],"구매가 완료되어 상품을 지급했습니다":["Purchase completed and applied","購入が完了し、適用されました"]}[text]?.[state.uiLanguage==="en"?0:state.uiLanguage==="ja"?1:-1]||text);

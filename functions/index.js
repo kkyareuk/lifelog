@@ -253,6 +253,8 @@ app.post("/play-billing/verify",async(request,response)=>{
     if(!purchaseToken||purchaseToken.length>4096)throw Object.assign(new Error("구매 토큰이 올바르지 않습니다."),{status:400});
 
     const purchase=await playPurchase(productId,purchaseToken);
+    if(purchase.obfuscatedExternalAccountId && purchase.obfuscatedExternalAccountId!==require('./coupons').accountId(identity.uid))
+      throw Object.assign(new Error('구매 계정이 일치하지 않습니다.'),{status:409});
     if(Number(purchase.purchaseState)!==0)throw Object.assign(new Error("Google Play에서 완료된 구매가 아닙니다."),{status:409});
     if(request.body?.orderId&&purchase.orderId&&request.body.orderId!==purchase.orderId){
       throw Object.assign(new Error("주문번호가 일치하지 않습니다."),{status:409});
@@ -276,6 +278,9 @@ app.post("/play-billing/verify",async(request,response)=>{
         if(saved.revoked)throw Object.assign(new Error("취소되거나 환불된 구매입니다."),{status:409});
         alreadyApplied=true;
         return;
+      }
+      if(purchase.obfuscatedExternalProfileId){
+        await require('./coupons').settle(transaction,db,identity.uid,productId,{attempt:purchase.obfuscatedExternalProfileId},receiptId);
       }
       transaction.set(receiptRef,{
         uid:identity.uid,
@@ -312,6 +317,14 @@ appleApp.use(express.json({limit:"32kb"}));
 appleApp.use((req,res,next)=>{res.set("Access-Control-Allow-Origin",req.get("Origin")||"*");res.set("Vary","Origin");res.set("Access-Control-Allow-Headers","Authorization, Content-Type");res.set("Access-Control-Allow-Methods","POST, OPTIONS");if(req.method==="OPTIONS")return res.status(204).end();next()});
 require('./apple-billing').installAppleBilling(appleApp,{db,signedInUser,nextEntitlements,serverTimestamp:()=>FieldValue.serverTimestamp(),privateKey:()=>APPLE_IAP_PRIVATE_KEY.value()});
 
+const couponApp=express();
+couponApp.use(express.json({limit:'2kb'}));
+for(const platform of ['ios','android']){
+ const router=express.Router();
+ require('./coupons').install(router,platform,{db,signedInUser});
+ couponApp.use('/'+platform,router);
+}
+exports.couponApi=onRequest({region:'asia-northeast3',cors:true,timeoutSeconds:20,maxInstances:3},couponApp);
 app.use('/supporter',require('./supporter-requests')({db,signedInUser}));
 exports.api=onRequest({region:"asia-northeast3",timeoutSeconds:30,memory:"256MiB",secrets:[TOSS_SECRET_KEY]},app);
 

@@ -22,6 +22,7 @@ for(const product of ["character_slot_1","town_slot_1","storage_50mb","green_tea
 assert.match(views,/신규 번들은 아직 판매하지 않아요/);
 assert.match(app,/querySelectorAll\(`\[data-play-price/);
 assert.match(app,/data-drawer-shop-tab/);
+assert.ok(app.includes('const playButtons=$$("[data-play-purchase]")'));
 assert.match(views,/accountEntitlements\.storage50/);
 assert.match(nativeApp,/purchaseInFlight/);
 assert.match(nativeApp,/verifyPurchase/);

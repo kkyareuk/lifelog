@@ -155,7 +155,7 @@ if(isNative){
     }
   };
 
-  const purchase=async productId=>{
+  const purchase=async (productId,discountRequest)=>{
     if(purchaseInFlight)throw new Error("이미 다른 결제를 진행하고 있습니다.");
     requireBilling();
     if(!window.ParallelCityAuth?.getInfo?.().user)throw new Error("Google 로그인 후 구매해 주세요.");
@@ -169,7 +169,11 @@ if(isNative){
       if(window.ParallelCityAuth?.getInfo?.().user?.uid!==startingUid)throw pendingError();
       let purchaseResult;
       try{
-        purchaseResult=await PlayBilling.purchase({productId:storeProductId});
+        if(discountRequest){
+          const params=await discountRequest();
+          if(!params?.attempt||params.productId!==productId||window.ParallelCityAuth?.getInfo?.().user?.uid!==startingUid)throw pendingError();
+          purchaseResult=await PlayBilling.purchase({...params,productId:storeProductId,discount:true});
+        }else purchaseResult=await PlayBilling.purchase({productId:storeProductId});
       }catch(error){
         if(String(error?.code||"")==="7"){
           const restored=await restoreCore();
@@ -236,6 +240,7 @@ if(isNative){
     enabled:()=>Boolean(playConfig().enabled&&PlayBilling),
     configured:()=>Boolean(String(playConfig().backendUrl||"").trim()),
     loadProducts,
+    couponVersion:1,
     purchase,
     restorePurchases
   };

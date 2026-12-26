@@ -1,4 +1,4 @@
-const CACHE_VERSION="drawer-village-internal534-20261128";
+const CACHE_VERSION="drawer-village-internal535-20261226";
 const CORE=[
   "./character-growth.js", "./character-growth-ui.js",
   "./relationship-roles.js?v=20260909dev305","./relationship-roles-editor.js?v=20260909dev305","./relationship-housing.js?v=20260909dev305",
@@ -68,7 +68,7 @@ const CORE=[
   "./audio.js",
   "./walking-gaits.js",
   "./character-book.css",
-  "./shop.css",
+  "./shop.css","./shop-coupons.js",
   "./assets/shop/drawer-shop-wood.jpg",
   "./assets/shop/drawer-shop-nerine.png",
   "./assets/shop/character-slots-5.png",

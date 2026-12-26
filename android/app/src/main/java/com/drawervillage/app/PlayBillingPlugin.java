@@ -152,6 +152,16 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
         return products;
     }
 
+    private boolean validDiscount(ProductDetails.OneTimePurchaseOfferDetails sale,
+                                  ProductDetails.OneTimePurchaseOfferDetails regular) {
+        return regular != null && sale.getOfferId() != null && sale.getOfferToken() != null
+            && !sale.getOfferToken().isEmpty() && sale.getPriceAmountMicros() > 0
+            && sale.getPriceAmountMicros() < regular.getPriceAmountMicros()
+            && sale.getPriceCurrencyCode().equals(regular.getPriceCurrencyCode())
+            && java.util.Objects.equals(sale.getPurchaseOptionId(), regular.getPurchaseOptionId())
+            && sale.getDiscountDisplayInfo() != null && sale.getDiscountDisplayInfo().getPercentageDiscount() != null;
+    }
+
     private JSObject productJson(ProductDetails details) {
         JSObject value = new JSObject();
         value.put("productId", details.getProductId());
@@ -164,6 +174,18 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
             value.put("priceAmountMicros", offer.getPriceAmountMicros());
             value.put("purchaseOptionId", offer.getPurchaseOptionId());
             value.put("regularPaidOffer", true);
+            JSArray discounts = new JSArray();
+            for (ProductDetails.OneTimePurchaseOfferDetails sale : details.getOneTimePurchaseOfferDetailsList()) {
+                if (!validDiscount(sale, offer)) continue;
+                JSObject item = new JSObject();
+                item.put("offerId", sale.getOfferId());
+                item.put("percent", sale.getDiscountDisplayInfo().getPercentageDiscount());
+                item.put("formattedPrice", sale.getFormattedPrice());
+                item.put("micros", sale.getPriceAmountMicros());
+                item.put("currency", sale.getPriceCurrencyCode());
+                discounts.put(item);
+            }
+            value.put("discounts", discounts);
         } else {
             value.put("regularPaidOffer", false);
         }
@@ -264,6 +286,24 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
                         call.reject("정상 유료 가격을 확인할 수 없어 결제를 시작하지 않았습니다. 앱을 업데이트하거나 고객센터에 문의해 주세요.", "NO_REGULAR_PAID_OFFER");
                         return;
                     }
+                    BillingFlowParams.Builder flow = BillingFlowParams.newBuilder();
+                    if (Boolean.TRUE.equals(call.getBoolean("discount", false))) {
+                        ProductDetails.OneTimePurchaseOfferDetails selected = null;
+                        for (ProductDetails.OneTimePurchaseOfferDetails sale : details.getOneTimePurchaseOfferDetailsList()) {
+                            if (validDiscount(sale, offer) && sale.getOfferId().equals(call.getString("offerId"))
+                                && sale.getDiscountDisplayInfo().getPercentageDiscount().equals(call.getInt("percent"))
+                                && String.valueOf(sale.getPriceAmountMicros()).equals(call.getString("micros"))
+                                && sale.getPriceCurrencyCode().equals(call.getString("currency"))) selected = sale;
+                        }
+                        if (selected == null || !call.getString("accountId","").matches("[a-f0-9]{64}")
+                            || !call.getString("attempt","").matches("[a-f0-9-]{36}")) {
+                            clearPendingPurchase();
+                            call.reject("할인가를 확인할 수 없어요.", "OFFER_CHANGED");
+                            return;
+                        }
+                        offer = selected;
+                        flow.setObfuscatedAccountId(call.getString("accountId")).setObfuscatedProfileId(call.getString("attempt"));
+                    }
                     if (offer.getOfferToken() != null) detailParams.setOfferToken(offer.getOfferToken());
                     Activity activity = getActivity();
                     if (activity == null || activity.isFinishing()) {
@@ -279,7 +319,7 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
                         try {
                         BillingResult launch = billingClient.launchBillingFlow(
                             activity,
-                            BillingFlowParams.newBuilder()
+                            flow
                                 .setProductDetailsParamsList(Collections.singletonList(detailParams.build()))
                                 .build()
                         );

@@ -34,7 +34,8 @@
   const result=await bounded(response.json()).catch(()=>{throw error('FAILED')});if(!response.ok)throw error(result.code||'FAILED',path);return result;
  }
  async function settle(purchase,auth){
-  const result=await request('verify',{transactionId:purchase.transactionId,signedTransaction:purchase.signedTransaction},auth);
+  const signedApp=purchase.needsAppProof?(await bridge.signedApp()).jws:undefined;
+  const result=await request('verify',{transactionId:purchase.transactionId,signedTransaction:purchase.signedTransaction,signedApp},auth);
   if(result.verified!==true||result.entitlementApplied!==true)throw error('FAILED');
   // StoreKit retains unfinished transactions across restarts until the server commits.
   await bounded(bridge.finishPurchase({transactionId:purchase.transactionId}));
@@ -91,6 +92,16 @@
   backgroundRestore=restorePurchases(false).catch(e=>{backgroundRestoreError=e}).finally(()=>{backgroundRestore=null});
  }
  window.DrawerVillagePlayBilling={
+  couponVersion:1,
+  redeemOffer:async authorize=>{
+   if(backgroundRestore)await backgroundRestore;
+   await exclusive(async()=>{
+    if(!(await bridge.signedApp())?.jws)throw error('FAILED');
+    await authorize();
+    await bridge.redeemOffer();
+   });
+   restoreInBackground();
+  },
   getState,diagnostics:async()=>{await recoverPayment();return getState()},
   enabled:()=>Boolean(bridge&&config().enabled),configured:()=>Boolean(config().backendUrl),
   loadProducts:async()=>bridge?bridge.getProducts({productIds:Object.values(config().products||{})}).then(result=>({products:(result.products||[]).map(p=>({...p,storeProductId:p.productId,productId:Object.keys(config().products||{}).find(key=>config().products[key]===p.productId)||p.productId}))})):({products:[]}),

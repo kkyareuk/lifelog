@@ -9,6 +9,8 @@ public class AppleBillingPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AppleBillingPlugin"
     public let jsName = "AppleBilling"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "redeemOffer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signedApp", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getDiagnostics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getProducts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "purchase", returnType: CAPPluginReturnPromise),
@@ -32,10 +34,33 @@ public class AppleBillingPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
     deinit { updates?.cancel() }
+    @objc func signedApp(_ call: CAPPluginCall) {
+        guard #available(iOS 16.3, *) else { call.reject("OFFER_UNSUPPORTED"); return }
+        Task {
+            do {
+                let app = try await AppTransaction.shared
+                guard case .verified = app else { call.reject("UNVERIFIED"); return }
+                call.resolve(["jws": app.jwsRepresentation])
+            } catch { call.reject("UNVERIFIED") }
+        }
+    }
+    @objc func redeemOffer(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            guard #available(iOS 16.3, *), !purchaseActive,
+                  let scene = bridge?.viewController?.viewIfLoaded?.window?.windowScene,
+                  scene.activationState == .foregroundActive else { call.reject("OFFER_UNAVAILABLE"); return }
+            purchaseActive = true
+            defer { purchaseActive = false }
+            do {
+                try await AppStore.presentOfferCodeRedeemSheet(in: scene)
+                call.resolve()
+            } catch { call.reject("OFFER_UNAVAILABLE") }
+        }
+    }
     private func payload(_ result: VerificationResult<StoreKit.Transaction>) throws -> [String: Any] {
         guard case .verified(let transaction) = result else { throw BillingError.unverified }
         guard allowed.contains(transaction.productID), transaction.revocationDate == nil else { throw BillingError.unverified }
-        return ["transactionId": String(transaction.id), "productId": transaction.productID, "signedTransaction": result.jwsRepresentation]
+        return ["transactionId": String(transaction.id), "productId": transaction.productID, "signedTransaction": result.jwsRepresentation, "needsAppProof": transaction.appAccountToken == nil]
     }
     enum BillingError: Error { case unverified }
     @objc func getDiagnostics(_ call: CAPPluginCall) {

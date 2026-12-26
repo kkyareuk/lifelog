@@ -16,11 +16,17 @@ function accountToken(uid){
  const b=crypto.createHash('sha256').update('drawer-village.apple-account.v1:'+uid).digest().subarray(0,16);b[6]=(b[6]&15)|80;b[8]=(b[8]&63)|128;
  const h=b.toString('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
 }
-function validatePurchase(p,uid,environment,transactionId){
+// Only an Apple-signed offer and matching signed AppTransaction may lack an appAccountToken.
+async function offerProof(service,p,jws){
+ if(p.appAccountToken||p.offerType!==3||!p.appTransactionId||typeof jws!=='string'||!jws||jws.length>16000)return false;
+ const app=await service.verifier.verifyAndDecodeAppTransaction(jws);
+ return app.appTransactionId===p.appTransactionId&&app.bundleId===bundleId&&app.receiptType===service.environment;
+}
+function validatePurchase(p,uid,environment,transactionId,proof=false){
  const productId=productMap[p.productId];
  if(!productId||p.bundleId!==bundleId||p.environment!==environment||p.type!==(productId==='ad_free'?'Non-Consumable':'Consumable'))throw fail('APPLE_INVALID_TRANSACTION');
  if(p.transactionId!==transactionId||!/^\d{1,30}$/.test(p.transactionId||''))throw fail('APPLE_INVALID_TRANSACTION');
- if(String(p.appAccountToken||'').toLowerCase()!==accountToken(uid))throw fail('APPLE_ACCOUNT_MISMATCH');
+ if(!proof&&String(p.appAccountToken||'').toLowerCase()!==accountToken(uid))throw fail('APPLE_ACCOUNT_MISMATCH');
  if(p.revocationDate||p.inAppOwnershipType==='FAMILY_SHARED')throw fail('APPLE_REVOKED');
  if(!Number.isSafeInteger(p.quantity)||p.quantity<1||p.quantity>100)throw fail('APPLE_INVALID_TRANSACTION');
  return {productId,quantity:p.quantity};
@@ -50,7 +56,7 @@ function installAppleBilling(app,{db,signedInUser,nextEntitlements,serverTimesta
    if(![Environment.PRODUCTION,Environment.SANDBOX].includes(hinted))throw fail('APPLE_INVALID_TRANSACTION',400);
    service=services(hinted);
    const signed=await service.verifier.verifyAndDecodeTransaction(jws);
-   validatePurchase(signed,identity.uid,service.environment,id);
+   validatePurchase(signed,identity.uid,service.environment,id,await offerProof(service,signed,req.body.signedApp));
   }
   // Query Apple's current signed state, never trust a client-decoded receipt.
   let result;
@@ -59,12 +65,15 @@ function installAppleBilling(app,{db,signedInUser,nextEntitlements,serverTimesta
    service=services(Environment.SANDBOX);result=await service.api.getTransactionInfo(id);
   }
   const purchase=await service.verifier.verifyAndDecodeTransaction(result.signedTransactionInfo);
-  const {productId,quantity}=validatePurchase(purchase,identity.uid,service.environment,id);
+  const {productId,quantity}=validatePurchase(purchase,identity.uid,service.environment,id,await offerProof(service,purchase,req.body.signedApp));
   const ref=db.collection('applePurchases').doc(service.environment+'-'+id),userRef=db.collection(service.environment===Environment.SANDBOX?'appleSandboxAccounts':'users').doc(identity.uid);
   const field=service.environment===Environment.SANDBOX?'appleSandboxEntitlements':'entitlements';let alreadyApplied=false,grantedEntitlements;
   await db.runTransaction(async tx=>{
    const [receipt,user]=await Promise.all([tx.get(ref),tx.get(userRef)]);
    if(receipt.exists){const saved=receipt.data();if(saved.uid!==identity.uid||saved.productId!==productId)throw fail('APPLE_ACCOUNT_MISMATCH');if(saved.revoked)throw fail('APPLE_REVOKED');alreadyApplied=true;grantedEntitlements=user.data()?.[field];return}
+   if(purchase.offerType===3&&service.environment===Environment.PRODUCTION){
+    await require('./coupons').settle(tx,db,identity.uid,productId,{appleOffer:purchase.offerIdentifier},id);
+   }
    tx.set(ref,{uid:identity.uid,productId,storeProductId:purchase.productId,quantity,environment:service.environment,createdAt:serverTimestamp(),revoked:false});
    grantedEntitlements=nextEntitlements(user.data()?.[field],productId,quantity);
    tx.set(userRef,{[field]:grantedEntitlements,updatedAt:serverTimestamp()},{merge:true});
@@ -101,4 +110,4 @@ function installAppleBilling(app,{db,signedInUser,nextEntitlements,serverTimesta
   });res.json({received:true});
  }));
 }
-module.exports={productMap,accountToken,validatePurchase,installAppleBilling};
+module.exports={offerProof,productMap,accountToken,validatePurchase,installAppleBilling};

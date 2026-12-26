@@ -15,6 +15,13 @@ html.native-platform[data-active-tab="shop"] #app>main{padding:0!important}
 .drawer-shop-tab{display:grid!important;place-items:center!important;min-width:0!important;height:50px!important;min-height:50px!important;padding:4px 3px!important;border:1px solid #b2915f!important;border-radius:8px!important;background:linear-gradient(135deg,#634c36,#36271e)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font:400 clamp(12px,3.5vw,16px)/1.2 KCCHanbit,var(--font-ui)!important;letter-spacing:-.06em;text-align:center;white-space:normal!important;word-break:keep-all;text-shadow:none!important;-webkit-text-stroke:0!important;filter:none!important;box-shadow:inset 0 1px #ffffff48,0 3px 0 #0a0402!important}
 .drawer-shop-tab[aria-pressed="true"]{border-color:#ffdb72!important;background:linear-gradient(#ffd55d,#f0ad2c)!important;color:#382819!important;-webkit-text-fill-color:#382819!important;transform:translateY(1px);box-shadow:inset 0 1px #fff5bf,0 2px 0 #845010!important}
 .drawer-shop-content{min-height:0;padding:14px 14px 10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;background:radial-gradient(circle at 50% 0,#5c291b88,transparent 35%),#210c04}
+[data-coupon-host] details{background:#fff3d7;color:#442817;border:1px solid #cca060;border-radius:12px;margin-bottom:12px;padding:12px;font:15px/1.5 var(--font-ui,sans-serif)}
+[data-coupon-host] summary{cursor:pointer;font-weight:700}
+[data-coupon-host] form{display:flex;gap:8px;margin-top:10px}
+[data-coupon-host] input{flex:1;min-width:0;width:0;font:inherit;background:white;color:#35210f;padding:8px;border-radius:8px;border:1px solid #af8550}
+[data-coupon-host] button{background:#59381f;color:#fff7e2;border-radius:8px;padding:9px 13px;font:inherit;white-space:normal}
+[data-coupon-host] button:disabled{opacity:.65}
+[data-coupon-host] p{margin:8px 0;overflow-wrap:anywhere;color:inherit}
 .drawer-shop-products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding-bottom:10px}
 html[data-color-mode] .shop-store p.drawer-shop-preview-notice,.drawer-shop-preview-notice{margin:0 0 14px;padding:12px 14px;border:1px solid #c6a574;border-radius:12px;background:#fff3db;color:#392b21!important;-webkit-text-fill-color:#392b21!important;font-size:14px;line-height:1.5}
 .drawer-shop-product{display:grid;grid-template-rows:90px minmax(94px,auto) 46px;gap:8px;min-width:0;padding:13px;border:1px solid #c6a574;border-radius:9px 13px 9px 13px;background:linear-gradient(135deg,#60482ee8,#30221af2),url("./assets/shop/drawer-shop-wood.jpg") center/cover;box-shadow:inset 0 0 0 4px #a87e442b,0 4px 0 #140d08,0 6px 12px #0005;content-visibility:auto;contain-intrinsic-size:190px 285px}
