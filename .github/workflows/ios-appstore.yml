@@ -13,7 +13,7 @@ on:
         type: choice
         required: true
         options:
-          - 0faf553ce33051f44f202d89bcae8dbe6a8b655e
+          - d5fb183304db8861dbadc911717dadd3cc75ad78
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   internal-testflight:
     if: github.ref == 'refs/heads/dev'
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -40,7 +40,7 @@ jobs:
         env:
           REQUESTED_SOURCE: ${{ inputs.source_ref }}
         run: |
-          test "$REQUESTED_SOURCE" = "0faf553ce33051f44f202d89bcae8dbe6a8b655e"
+          test "$REQUESTED_SOURCE" = "d5fb183304db8861dbadc911717dadd3cc75ad78"
           test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"
       - uses: actions/setup-node@v4
         with:
