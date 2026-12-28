@@ -32,7 +32,10 @@ async function main(){
  const user=db.doc('users/'+uid);
  const config={start:Date.now()-60000,end:Date.now()+3600000,android:true,live:false,testers:[uid]};
  await user.set({entitlements:{characterSingleSlots:3,other:42}});
- await db.doc('couponCampaigns/MANGO20').set(config);
+ const mango=db.doc('couponCampaigns/MANGO20');
+ await mango.set({...config,openEnded:true,end:null,testers:[]});
+ assert.equal((await coupon('MANGO20')).error,'closed');
+ await mango.update({testers:[uid]});
  await db.doc('couponCampaigns/GIFT').set({...config,kind:'gift',field:'characterSingleSlots',amount:1});
  const gift=await coupon('GIFT');
  assert.equal(gift.amount,1);
@@ -46,6 +49,12 @@ async function main(){
  await check(4);
  const c=await coupon('MANGO20');
  assert.equal(c.percent,20);
+ assert.equal(c.productId,'character_slot_1');
+ assert.equal(c.offerId,'mango-first-20');
+ assert.equal(c.first,true);
+ await mango.update({testers:[]});
+ assert.equal((await coupon('MANGO20',c)).error,'closed');
+ await mango.update({testers:[uid]});
  const both=await Promise.all([coupon('MANGO20',c),coupon('MANGO20',c)]);
  assert.equal(both.filter(r=>r.error==='busy').length,1);
  const order=both.find(r=>r.attempt);
@@ -65,6 +74,6 @@ async function main(){
  await db.doc('couponCampaigns/GIFT2').update({android:false});
  assert.equal((await coupon('GIFT2',quote)).error,'closed');
  await check(5);
- console.log('PASS Firestore: parallel gifts, paid checkout lock, duplicate receipt, campaign shutdown, entitlement preservation');
+ console.log('PASS Firestore: tester-only ongoing offer, access revocation, parallel gifts, paid checkout lock, duplicate receipt, campaign shutdown, entitlement preservation');
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{server.close();await db.terminate()});
