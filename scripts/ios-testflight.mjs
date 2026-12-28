@@ -120,7 +120,16 @@ try{
   stage='processing';
   let build=null;
   for(let attempt=0;attempt<12;attempt++){
-    build=await findBuild(appId);
+    // The first read after a long synchronous archive/upload can lose its connection.
+    // Only retry the status GET. Never send the accepted archive a second time.
+    try {
+      build=await findBuild(appId);
+    } catch (error) {
+      if(attempt>=2 || !(error instanceof TypeError && error.message==='fetch failed'))throw error;
+      console.warn('Apple accepted the upload. Retrying the status check only.');
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      continue;
+    }
     if(build&&build.processingState!=='PROCESSING')break;
     await new Promise(resolve=>setTimeout(resolve,15000));
   }
