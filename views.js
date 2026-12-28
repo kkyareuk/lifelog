@@ -4799,19 +4799,24 @@ Object.assign(UI_TEXT.en,{"내 마을":"My towns","그룹·멀티":"Groups · Mu
 Object.assign(UI_TEXT.ja,{"내 마을":"自分の村","그룹·멀티":"グループ・マルチ","내 마을 묶음 이름":"自分の村グループ名","멀티에 들어가지 않았을 때 상단에 표시되는 이름이에요.":"マルチに入っていない時、上部に表示される名前です。"});
 function welcome(){
   const authInfo=window.ParallelCityAuth?.getInfo?.();
-  const multiCopy=({ko:'멀티 마을 이어하기',en:'Continue in multiplayer',ja:'マルチの村を続ける'}[state.uiLanguage]||'멀티 마을 이어하기');
   const busy=!authInfo||!authInfo.ready||Boolean(authInfo.busy);
+  const copy=(ko,en,ja)=>esc(({ko,en,ja})[state.uiLanguage]||ko);
+  const settings=esc(t("설정 열기","설정 열기"));
   return `<section class="village-welcome" aria-labelledby="welcome-title">
-    <img class="welcome-landscape" src="./world-assets/owner-forest-town.webp" alt="" fetchpriority="high" loading="eager">
-    <div class="welcome-top"><span class="welcome-brand">${esc(t("brandName","서랍마을"))}</span><button type="button" data-tab="settings">${esc(t("설정 열기","설정 열기"))}</button></div>
-    <div class="welcome-note"><p class="welcome-eyebrow">${esc(t("캐릭터의 하루가 모이는 곳","캐릭터의 하루가 모이는 곳"))}</p>
-      <h1 id="welcome-title">${esc(t("작은 서랍 속,","작은 서랍 속,"))}<br><em>${esc(t("너만의 이야기","너만의 이야기"))}</em></h1>
-      <p class="welcome-intro">${esc(t("이름과 모습을 정하면, 이 마을에서 첫 하루가 시작돼요.","이름과 모습을 정하면, 이 마을에서 첫 하루가 시작돼요."))}</p>
-      <div class="welcome-actions">${authInfo?.user?`<button type="button" data-tab="groups" ${busy?"disabled":""}>${multiCopy}</button>`:""}<button type="button" data-welcome-create ${busy?"disabled":""}>${esc(t("첫 캐릭터 만들기","첫 캐릭터 만들기"))}<span aria-hidden="true"> →</span></button><button type="button" data-welcome-restore ${busy?"disabled":""}>${esc(t("내 마을 불러오기","내 마을 불러오기"))}</button></div>
-      <p class="welcome-restore-hint" role="status">${esc(busy?t("계정 기록을 확인하는 중…","계정 기록을 확인하는 중…"):t("이미 마을이 있다면, 먼저 불러와 주세요.","이미 마을이 있다면, 먼저 불러와 주세요."))}</p>
-      <div class="welcome-details">${[["profile-placeholder.png","캐릭터의 하루"],["relationship.png","함께 쌓는 관계"],["home.png","꾸미는 집과 마을"]].map(([asset,label])=>`<span><img src="./assets/home-ui/${asset}" alt="">${esc(t(label,label))}</span>`).join("")}</div>
+    <img class="welcome-landscape" src="./world-assets/owner-forest-town.webp" alt="" fetchpriority="high">
+    <button type="button" class="welcome-settings" data-tab="settings" aria-label="${settings}" title="${settings}"><img src="./assets/home-ui/settings.png" alt=""></button>
+    <div class="welcome-art"><img src="./icons/drawer-village-logo.png" alt="" fetchpriority="high"></div>
+    <div class="welcome-note">
+      <h1 id="welcome-title">${esc(t("brandName","서랍마을"))}</h1>
+      <p class="welcome-intro">${copy("첫 주민의 이름을 지어 주세요.","Give your first resident a name.","最初の住民に名前をつけましょう。")}</p>
+      <div class="welcome-actions">
+        <button type="button" data-welcome-create ${busy?"disabled":""}><img src="./assets/home-ui/ink.png" alt="">${copy("첫 캐릭터 만들기","Create a character","キャラクターを作る")}</button>
+        <button type="button" data-welcome-restore ${busy?"disabled":""}><img src="./assets/home-ui/home.png" alt="">${esc(t("내 마을 불러오기","내 마을 불러오기"))}</button>
+        ${authInfo?.user?`<button type="button" data-tab="groups" ${busy?"disabled":""}><img src="./assets/home-ui/plaza-fountain.png" alt="">${copy("멀티 마을 이어하기","Multiplayer village","マルチの村を続ける")}</button>`:""}
+      </div>
+      <p class="welcome-restore-hint" role="status">${busy?t("계정 기록을 확인하는 중…","계정 기록을 확인하는 중…"):""}</p>
+      <div class="welcome-language" role="group" aria-label="${copy("언어","Language","言語")}">${[["ko","한국어"],["en","English"],["ja","日本語"]].map(([code,label])=>`<button type="button" lang="${code}" data-welcome-language="${code}" aria-pressed="${(state.uiLanguage||"ko")===code}">${label}</button>`).join("")}</div>
     </div>
-    <div class="welcome-language" aria-label="Language">${[["ko","한국어"],["en","English"],["ja","日本語"]].map(([code,label])=>`<button type="button" data-welcome-language="${code}" aria-pressed="${(state.uiLanguage||"ko")===code}">${label}</button>`).join("")}</div>
   </section>`;
 }
 function accountLoading(){
@@ -4910,8 +4915,8 @@ export function setAccountLabel(text=accountText){
   if(welcomeRoot){
     const authInfo=window.ParallelCityAuth?.getInfo?.();
     const busy=!authInfo||!authInfo.ready||Boolean(authInfo.busy);
-    welcomeRoot.querySelectorAll("[data-welcome-create],[data-welcome-restore]").forEach(button=>button.disabled=busy);
-    const hint=welcomeRoot.querySelector("[role=status]");if(hint)hint.textContent=busy?t("계정 기록을 확인하는 중…","계정 기록을 확인하는 중…"):t("이미 마을이 있다면, 먼저 불러와 주세요.","이미 마을이 있다면, 먼저 불러와 주세요.");
+    welcomeRoot.querySelectorAll(".welcome-actions button").forEach(button=>button.disabled=busy);
+    const hint=welcomeRoot.querySelector("[role=status]");if(hint)hint.textContent=busy?t("계정 기록을 확인하는 중…","계정 기록을 확인하는 중…"):"";
   }
 }
 export function setAccountEntitlements(value){accountEntitlements={backgroundPacks:Array.isArray(value?.backgroundPacks)?value.backgroundPacks:[],iconPacks:Array.isArray(value?.iconPacks)?value.iconPacks:[],dlcPacks:Array.isArray(value?.dlcPacks)?value.dlcPacks:[],purchases:Array.isArray(value?.purchases)?value.purchases:[],characterSlotPacks:Math.max(0,Number(value?.characterSlotPacks)||0),characterSingleSlots:Math.max(0,Number(value?.characterSingleSlots)||0),townSlotPacks:Math.max(0,Number(value?.townSlotPacks)||0),adFree:value?.adFree===true,storage50:Boolean(value?.storage50),teaSupportMonth:String(value?.teaSupportMonth||"")};setDiscoveryEntitlement(accountEntitlements.adFree)}

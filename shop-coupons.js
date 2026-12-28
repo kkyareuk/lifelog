@@ -33,6 +33,8 @@ export function selectSale(data,c){
 export function mountCoupons(host,language,toast){
  const platform=window.Capacitor?.getPlatform?.();
  if(!['ios','android'].includes(platform))return;
+ // Only expose the Apple entry point once its StoreKit offer is available.
+ if(platform==='ios'&&window.PARALLEL_CITY_CONFIG?.appleCouponsEnabled!==true)return;
  const ios=platform==='ios', text=k=>(copy[k]||copy.offline)[{en:1,ja:2}[language]||0];
  host.innerHTML='<details><summary>'+text('title')+'</summary><form><input maxlength="32" required autocomplete="off" autocapitalize="characters" placeholder="'+text('code')+'" aria-label="'+text('code')+'"><button>'+text('check')+'</button></form><p role="status"></p><button type="button" hidden></button></details>';
  const input=host.querySelector('input'),status=host.querySelector('p'),form=host.querySelector('form'),apply=host.querySelector('button[type=button]');

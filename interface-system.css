@@ -40,7 +40,7 @@ html[data-color-mode][data-visual-theme] body>header nav button:not(.home-native
 html[data-color-mode][data-visual-theme] body>header nav button:not(.home-native-pill):is(.on,:hover,:focus-visible),
 html[data-color-mode][data-visual-theme] button.primary,
 html[data-color-mode][data-visual-theme] button.on:not(.routine-shell *):not(.roster-card):not(.place-person-face):not(.theme-swatch):not(.character-picker-button):not(.character-pane-ribbon):not(.character-wallet-selected):not(.character-roster-entry):not(.character-full-tab):not(.character-overview-section-tab):not(.character-overview-next-bookmark):not(.home-native-pill),
-html[data-color-mode][data-visual-theme] [aria-pressed="true"]:not(.home-native-ui-toggle):not(.plaza-games-dialog *):not(.mail-center *){
+html[data-color-mode][data-visual-theme] [aria-pressed="true"]:not(.home-native-ui-toggle):not(.plaza-games-dialog *):not(.mail-center *):not(.intro-tour *):not(.village-welcome *){
   border-color:#b48930!important;
   background:linear-gradient(145deg,#fff0a6,#efd15e)!important;
   color:#3c2b16!important;

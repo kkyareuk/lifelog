@@ -34,7 +34,7 @@
   const result=await bounded(response.json()).catch(()=>{throw error('FAILED')});if(!response.ok)throw error(result.code||'FAILED',path);return result;
  }
  async function settle(purchase,auth){
-  const signedApp=purchase.needsAppProof?(await bridge.signedApp()).jws:undefined;
+  const signedApp=purchase.needsAppProof&&window.PARALLEL_CITY_CONFIG?.appleCouponsEnabled===true?(await bridge.signedApp()).jws:undefined;
   const result=await request('verify',{transactionId:purchase.transactionId,signedTransaction:purchase.signedTransaction,signedApp},auth);
   if(result.verified!==true||result.entitlementApplied!==true)throw error('FAILED');
   // StoreKit retains unfinished transactions across restarts until the server commits.

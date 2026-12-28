@@ -1748,9 +1748,9 @@ function restoreMobileCharacterDialogs(){
   }
 }
 
-function beginIntroTour(restart=false){
+function beginIntroTour(restart=false,startAtName=false){
  stopContextualGuide();
- return startIntroTour({language:state.uiLanguage,restart,hasCharacter:()=>state.order.length>0,go:tab=>window.DrawerVillageNavigation.go(tab),create:({name,traits})=>{
+ return startIntroTour({language:state.uiLanguage,restart,startAtName,hasCharacter:()=>state.order.length>0,go:tab=>window.DrawerVillageNavigation.go(tab),create:({name,traits})=>{
   if(state.order.length)return state.activeId;
   const id=createCharacter(characterLimit());if(!id)return null;
   const c=state.characters[id];c.name=String(name||'').trim();
@@ -2930,7 +2930,7 @@ function bind(){
   $$("[data-new]").forEach(el=>el.onclick=async()=>{const patch=await chooseStarterPresets(state.uiLanguage);if(!patch)return;const limit=characterLimit(),id=createCharacter(limit);if(!id)showToast(`현재 캐릭터 슬롯은 ${limit}명까지예요`);else updateCharacter(id,patch);render()});
   $("[data-welcome-create]")?.addEventListener("click",()=>{
     if(window.ParallelCityAuth?.getInfo?.().busy||state.order.length)return;
-    beginIntroTour(true);
+    beginIntroTour(true,true);
   });
   $("[data-welcome-restore]")?.addEventListener("click",()=>{
     if(window.ParallelCityAuth?.getInfo?.().busy)return;
@@ -6181,7 +6181,7 @@ if(document.documentElement.dataset.drawerRendered!=="1")setNavigationTabIntent(
 if(startupTab==="character")state.characterSettingsView="hub";
 if(startupTab==="settings")setSettingsPane(startupSettingsPane||"home");
 recordTabHistory(state.activeTab,true);
-mountTitleScreen({getState:()=>state,onEnter:()=>{render();const progress=introProgress();if(!progress.done&&(progress.step||!state.order.length))beginIntroTour()}});
+mountTitleScreen({getState:()=>state,onEnter:()=>{render();const progress=introProgress();if(!progress.done&&progress.step)beginIntroTour()}});
 render();
 scheduleAchievementRefresh({announce:false});
 if(!maintenanceEnabled())showInstallButton();
