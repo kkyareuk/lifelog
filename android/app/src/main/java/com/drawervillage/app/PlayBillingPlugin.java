@@ -341,8 +341,20 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
     public void onPurchasesUpdated(@NonNull BillingResult result, List<Purchase> purchases) {
         PluginCall call = pendingPurchaseCall;
         String requestedProductId = pendingProductId;
+        // A pending order may complete long after the original call was settled.
+        // Signal the WebView to query Play again without forwarding any receipt.
+        if (call == null) {
+            if (result.getResponseCode() == BillingClient.BillingResponseCode.OK && purchases != null) {
+                for (Purchase candidate : purchases) {
+                    if (candidate.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
+                        notifyListeners("purchasesUpdated", new JSObject());
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         clearPendingPurchase();
-        if (call == null) return;
         if (result.getResponseCode() == BillingClient.BillingResponseCode.USER_CANCELED) {
             call.reject("결제를 취소했습니다.", "USER_CANCELED");
             return;
@@ -362,11 +374,10 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
             call.reject("구매한 상품 정보가 요청한 상품과 일치하지 않습니다.", "PRODUCT_MISMATCH");
             return;
         }
-        if (purchase.getPurchaseState() == Purchase.PurchaseState.PENDING) {
-            call.reject("결제가 승인 대기 중입니다. Google Play에서 완료된 뒤 구매 내역을 확인해 주세요.", "PURCHASE_PENDING");
-            return;
-        }
-        if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED) {
+        // Let JS retain the initiating account for a pending purchase. It must
+        // wait for a fresh PURCHASED result before sending it for verification.
+        if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED
+                && purchase.getPurchaseState() != Purchase.PurchaseState.PENDING) {
             call.reject("Google Play에서 완료된 구매로 확인되지 않았습니다.", "PURCHASE_NOT_COMPLETED");
             return;
         }

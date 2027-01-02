@@ -21,6 +21,7 @@ export const copy={
  characterSingleSlots:['캐릭터 슬롯','Character slots','キャラクター枠'],
  townSlotPacks:['마을 슬롯','Village slots','村の枠'],
  diamondBonus:['보너스 다이아','Bonus diamonds','ボーナスダイヤ'],
+ retry:['구매 내역을 다시 확인하고 있어요. 이미 결제했다면 다시 구매하지 마세요.','We’re checking your purchases. If you already paid, please don’t pay again.','購入履歴を再確認しています。お支払い済みの場合は再購入しないでください。'],
  verify:['결제 여부는 구매 내역에서 확인해 주세요.','Check your purchase history for payment status.','決済状況は購入履歴でご確認ください。'],
  success:['구매가 완료됐어요.','Purchase complete.','購入が完了しました。']
 };
@@ -89,7 +90,10 @@ export function mountCoupons(host,language,toast){
        const result=await billing.purchase(c.productId,async()=>({...await authorize(),micros:String(quote.sale.micros),currency:quote.sale.currency}));
        if(result&&!result.restored&&!result.accessPending)message='success';
       }
-     }catch(e){if(Object.hasOwn(copy,e.message))throw e}
+     }catch(e){
+      if(Object.hasOwn(copy,e.message))throw e;
+      if(!ios&&(e?.code==='PURCHASE_PENDING'||e?.verificationPending))message='retry';
+     }
     }
     status.textContent=text(message);
     toast(text(message));

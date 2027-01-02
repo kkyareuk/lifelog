@@ -1,0 +1,9 @@
+<ko-KR>
+Google Play 결제 승인이 늦어지거나 연결이 끊겼을 때 앱으로 돌아오거나 인터넷이 다시 연결되면 구매 내역을 자동으로 확인해요. 이미 결제한 상품은 다시 구매하지 마세요.
+</ko-KR>
+<en-US>
+If Google Play approval takes longer or your connection drops, the app checks your purchases again when you return or reconnect. Please don’t buy the same item again.
+</en-US>
+<ja-JP>
+Google Playの決済承認が遅れたり通信が途切れたりした場合、アプリに戻ったときや再接続時に購入履歴を自動で確認します。お支払い済みの商品は再購入しないでください。
+</ja-JP>

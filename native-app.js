@@ -19,7 +19,6 @@ if(isNative){
   normalizeNativeViewport();
 
   const {App,Browser,Network,PlayBilling}=window.Capacitor.Plugins;
-  App.addListener("appStateChange",({isActive})=>{if(isActive)requestAnimationFrame(normalizeNativeViewport)});
   const isAndroid=window.Capacitor?.getPlatform?.()==="android";
   const playConfig=()=>isAndroid?(window.PARALLEL_CITY_CONFIG?.playBilling||{}):{};
   const productIds=()=>Object.values(playConfig().products||{}).filter(Boolean);
@@ -37,7 +36,7 @@ if(isNative){
       ACTIVITY_UNAVAILABLE:{ko:'결제 화면을 열 수 없어요. 앱을 다시 열어 주세요.',en:'Checkout is unavailable. Reopen the app.',ja:'購入画面を開けません。アプリを開き直してください。'},
       LAUNCH_FAILED:{ko:'Google Play 결제창을 열지 못했어요. 다시 시도해 주세요.',en:'Google Play checkout could not open. Please try again.',ja:'Google Playの購入画面を開けませんでした。再試行してください。'},
       NO_REGULAR_PAID_OFFER:{ko:"정상 유료 가격을 확인할 수 없어 결제를 시작하지 않았습니다. 앱을 업데이트하거나 고객센터에 문의해 주세요.",en:"The purchase was not started because a regular paid price could not be verified. Please update the app or contact support.",ja:"通常の有料価格を確認できなかったため、購入を開始しませんでした。アプリを更新するか、サポートへお問い合わせください。"},
-      PURCHASE_PENDING:{ko:"결제가 승인 대기 중입니다. Google Play에서 완료된 뒤 구매 내역을 확인해 주세요.",en:"This purchase is pending. Check your purchases after Google Play completes it.",ja:"購入は保留中です。Google Playで完了した後、購入履歴を確認してください。"},
+      PURCHASE_PENDING:{ko:"승인 대기 중이에요. 앱에 돌아오면 결제 내역을 다시 확인해요. 재결제하지 마세요.",en:"Approval is pending. We’ll check again when you return to the app. Please don’t pay again.",ja:"決済の承認待ちです。アプリに戻ると再確認します。再購入しないでください。"},
       PURCHASE_NOT_COMPLETED:{ko:"Google Play에서 완료된 구매로 확인되지 않았습니다.",en:"Google Play did not confirm this as a completed purchase.",ja:"Google Playで完了済みの購入として確認できませんでした。"},
       PACKAGE_MISMATCH:{ko:"구매한 앱 정보가 일치하지 않습니다.",en:"The purchased app does not match.",ja:"購入したアプリの情報が一致しません。"},
       PRODUCT_MISMATCH:{ko:"구매한 상품 정보가 요청한 상품과 일치하지 않습니다.",en:"The purchased product does not match the requested product.",ja:"購入した商品がリクエストした商品と一致しません。"}
@@ -148,10 +147,10 @@ if(isNative){
 
   const finishVerifiedPurchase=async(purchaseResult,productId)=>{
     if(!purchaseResult.acknowledged){
-      await PlayBilling.finishPurchase({
+      await bounded(()=>PlayBilling.finishPurchase({
         purchaseToken:purchaseResult.purchaseToken,
         consumable:consumableProducts.has(productId)
-      });
+      }));
     }
   };
 
@@ -161,10 +160,11 @@ if(isNative){
     if(!window.ParallelCityAuth?.getInfo?.().user)throw new Error("Google 로그인 후 구매해 주세요.");
     purchaseInFlight=true;
     const storeProductId=playConfig().products?.[productId]||productId;
-    const startingUid=window.ParallelCityAuth.getInfo().user.uid;
+    const startingUid=currentBuyer();
+    let awaitingVerification=false;
     try{
       const outstanding=await restoreCore();
-      if(outstanding.failed)throw pendingError();
+      if(outstanding.failed||outstanding.pending)throw pendingError();
       if(outstanding.recoveredCharge)return {restored:true,accessPending:outstanding.accessPending};
       if(window.ParallelCityAuth?.getInfo?.().user?.uid!==startingUid)throw pendingError();
       let purchaseResult;
@@ -175,6 +175,7 @@ if(isNative){
           purchaseResult=await PlayBilling.purchase({...params,productId:storeProductId,discount:true});
         }else purchaseResult=await PlayBilling.purchase({productId:storeProductId});
       }catch(error){
+        if(error?.code==="PURCHASE_PENDING")scheduleRecovery(startingUid);
         if(String(error?.code||"")==="7"){
           const restored=await restoreCore();
           if(restored.restored)return {restored:true,accessPending:restored.accessPending};
@@ -182,58 +183,95 @@ if(isNative){
         throw localizedBillingError(error);
       }
       if(Number(purchaseResult?.purchaseState)!==1){
-        if(Number(purchaseResult?.purchaseState)===2)throw new Error("결제가 보류 중입니다. Google Play에서 완료한 뒤 다시 확인해 주세요.");
+        if(Number(purchaseResult?.purchaseState)===2){
+          rememberPurchase(purchaseResult,storeProductId,startingUid);
+          scheduleRecovery(startingUid);
+          throw localizedBillingError({code:"PURCHASE_PENDING"});
+        }
         throw new Error("결제가 완료되지 않았습니다.");
       }
+      awaitingVerification=true;
       rememberPurchase(purchaseResult,storeProductId,startingUid);
       if(window.ParallelCityAuth?.getInfo?.().user?.uid!==startingUid)throw pendingError();
       const verification=await verifyPurchase({...purchaseResult,ownerUid:startingUid,products:[storeProductId]});
+      if(currentBuyer()!==startingUid)throw pendingError();
       if(!verification.purchaseFinished)await finishVerifiedPurchase(purchaseResult,productId);
+      awaitingVerification=false;
       forgetPurchase(purchaseResult.purchaseToken);
       const accessApplied=await refreshPurchaseAccess();
       return {...purchaseResult,accessPending:!accessApplied};
+    }catch(error){
+      if(awaitingVerification&&currentBuyer()===startingUid){
+        const pending=new Error(billingText(
+          "결제 내역을 다시 확인할게요. 이미 결제했다면 다시 구매하지 마세요.",
+          "We’ll check your purchase again. If you already paid, please don’t buy again.",
+          "購入履歴を再確認します。お支払い済みの場合は再購入しないでください。"
+        ),{cause:error});
+        pending.verificationPending=true;
+        throw pending;
+      }
+      throw error;
     }finally{
       purchaseInFlight=false;
+      if(awaitingVerification&&currentBuyer()===startingUid)queuedBuyer=startingUid;
+      drainRecovery();
     }
   };
 
-  const restoreCore=async()=>{
+  const restoreCore=async({automatic=false,includeOwned=true}={})=>{
     requireBilling();
-    if(!window.ParallelCityAuth?.getInfo?.().user)throw new Error("Google 로그인 후 구매를 복원해 주세요.");
-    const restoreUid=window.ParallelCityAuth.getInfo().user.uid;
+    const restoreUid=currentBuyer();
+    if(!restoreUid)throw new Error("Google 로그인 후 구매를 복원해 주세요.");
     const result=await bounded(()=>PlayBilling.restorePurchases());
-    if(window.ParallelCityAuth?.getInfo?.().user?.uid!==restoreUid)throw pendingError();
-    const purchases=mergePurchases(
-      Array.isArray(result?.purchases)?result.purchases:[],
-      readPendingPurchases()
-    );
-    if(purchases.some(p=>productIds().includes(p.products?.[0])&&Number(p.purchaseState)===2))throw pendingError();
-    let restored=0,recoveredCharge=0;
+    if(currentBuyer()!==restoreUid)throw pendingError();
+    const store=Array.isArray(result?.purchases)?result.purchases:[];
+    // A cached PENDING token only identifies its original buyer. Play is
+    // authoritative for completion and cancellation, even after an app restart.
+    const saved=readPendingPurchases();
+    const owners=new Map(saved.map(item=>[item.purchaseToken,item.ownerUid]));
+    const purchases=mergePurchases(saved.filter(item=>Number(item.purchaseState)===1),store);
+    let restored=0,recoveredCharge=0,pending=false;
     const failures=[];
     for(const purchaseResult of purchases){
-      if(Number(purchaseResult?.purchaseState)!==1)continue;
       const storeProductId=purchaseResult.products?.[0]||"";
       if(!storeProductId||!productIds().includes(storeProductId))continue;
+      if(currentBuyer()!==restoreUid)throw pendingError();
+      const owner=owners.get(purchaseResult.purchaseToken);
+      if(owner&&owner!==restoreUid){
+        if(!automatic&&store.some(item=>item.purchaseToken===purchaseResult.purchaseToken))pending=true;
+        continue;
+      }
+      if(Number(purchaseResult.purchaseState)===2){
+        pending=true;
+        continue;
+      }
+      if(Number(purchaseResult.purchaseState)!==1||!purchaseResult.purchaseToken)continue;
       const productId=logicalProductId(storeProductId);
-      rememberPurchase(purchaseResult,storeProductId);
+      if(!includeOwned&&purchaseResult.acknowledged&&!consumableProducts.has(productId)&&!owners.has(purchaseResult.purchaseToken))continue;
+      rememberPurchase(purchaseResult,storeProductId,restoreUid);
       try{
-        if(window.ParallelCityAuth?.getInfo?.().user?.uid!==restoreUid)throw pendingError();
-        const verification=await verifyPurchase({...purchaseResult,products:[storeProductId]});
+        const verification=await verifyPurchase({...purchaseResult,ownerUid:restoreUid,products:[storeProductId]});
+        if(currentBuyer()!==restoreUid)throw pendingError();
         if(!verification.purchaseFinished)await finishVerifiedPurchase(purchaseResult,productId);
         forgetPurchase(purchaseResult.purchaseToken);
         restored+=1;
         if(consumableProducts.has(productId)||!purchaseResult.acknowledged)recoveredCharge+=1;
       }catch(error){failures.push(error)}
     }
+    if(currentBuyer()!==restoreUid)throw pendingError();
     const accessPending=restored?!await refreshPurchaseAccess():false;
-    if(!restored&&failures.length)throw failures[0];
-    return {purchases,restored,recoveredCharge,failed:failures.length,accessPending};
+    if(!automatic){
+      if(pending||failures.length)scheduleRecovery(restoreUid);
+      if(pending&&!restored)throw pendingError();
+      if(!restored&&failures.length)throw failures[0];
+    }
+    return {purchases,restored,recoveredCharge,failed:failures.length,pending,accessPending};
   };
 
   const restorePurchases=async()=>{
     if(purchaseInFlight)throw pendingError();
     purchaseInFlight=true;
-    try{return await restoreCore()}finally{purchaseInFlight=false}
+    try{return await restoreCore()}finally{purchaseInFlight=false;drainRecovery()}
   };
 
   window.DrawerVillagePlayBilling={
@@ -245,14 +283,83 @@ if(isNative){
     restorePurchases
   };
 
-  // 결제 직후 앱이 닫히거나 서버 권한 반영이 늦었던 경우, 다음 로그인
-  // 완료 시 Google Play 미처리 구매와 기기에 보관된 영수증을 함께 확인한다.
-  let pendingRetryRunning=false;
-  window.addEventListener("drawer-village-cloud-loaded",()=>{
-    if(pendingRetryRunning||purchaseInFlight||!isAndroid||!playConfig().enabled||!window.ParallelCityAuth?.getInfo?.().user)return;
-    pendingRetryRunning=true;
-    setTimeout(()=>restorePurchases().catch(error=>console.warn("보류 중인 Google Play 구매 재확인 대기",error)).finally(()=>{pendingRetryRunning=false}),1200);
+  // Every wake-up only queries existing purchases. An ongoing checkout or
+  // manual restore owns the billing client until it releases its lock.
+  const currentBuyer=()=>window.ParallelCityAuth?.getInfo?.().user?.uid;
+  const retryDelays=[1200,4000,12000,30000];
+  let recoveryTimer=null,queuedBuyer=null,cloudBuyer=null,active=true,connected=true;
+  const cancelRecovery=()=>{
+    if(recoveryTimer!==null)clearTimeout(recoveryTimer);
+    recoveryTimer=null;
+  };
+  const scheduleRecovery=(buyer=currentBuyer(),attempt=0)=>{
+    if(!isAndroid||!PlayBilling||!playConfig().enabled||!buyer||currentBuyer()!==buyer)return;
+    if(!active||!connected||attempt>=retryDelays.length)return;
+    if(purchaseInFlight){
+      queuedBuyer=buyer;
+      return;
+    }
+    cancelRecovery();
+    recoveryTimer=setTimeout(async()=>{
+      recoveryTimer=null;
+      if(!connected||!active||currentBuyer()!==buyer)return;
+      if(purchaseInFlight){queuedBuyer=buyer;return}
+      purchaseInFlight=true;
+      let retry=false;
+      try{
+        // Keep the existing full restore after cloud load, without
+        // re-verifying permanent items on every foreground transition.
+        const includeOwned=cloudBuyer===buyer;
+        const result=await restoreCore({automatic:true,includeOwned});
+        if(includeOwned&&cloudBuyer===buyer)cloudBuyer=null;
+        retry=result.pending||result.failed>0;
+      }catch{
+        retry=true;
+      }finally{
+        purchaseInFlight=false;
+        if(queuedBuyer)drainRecovery();
+        else if(retry)scheduleRecovery(buyer,attempt+1);
+      }
+    },retryDelays[attempt]);
+  };
+  const drainRecovery=()=>{
+    const buyer=queuedBuyer;
+    queuedBuyer=null;
+    if(buyer)scheduleRecovery(buyer);
+  };
+  const wakeRecovery=()=>scheduleRecovery();
+  const setConnected=value=>{
+    connected=value;
+    if(!connected)cancelRecovery();
+    else wakeRecovery();
+  };
+  App.addListener("appStateChange",({isActive})=>{
+    if(isActive)requestAnimationFrame(normalizeNativeViewport);
+    if(!isAndroid)return;
+    active=isActive;
+    if(active)wakeRecovery();
+    else cancelRecovery();
   });
+  if(isAndroid){
+    App.addListener("resume",()=>{active=true;wakeRecovery()});
+    PlayBilling?.addListener?.("purchasesUpdated",wakeRecovery);
+    window.addEventListener("drawer-village-cloud-loaded",()=>{
+      cloudBuyer=currentBuyer();
+      wakeRecovery();
+    });
+    let lastBuyer;
+    window.addEventListener("drawer-village-auth-busy",()=>{
+      const buyer=currentBuyer();
+      if(buyer===lastBuyer)return;
+      lastBuyer=buyer;
+      if(cloudBuyer!==buyer)cloudBuyer=null;
+      cancelRecovery();
+      queuedBuyer=null;
+      if(buyer)wakeRecovery();
+    });
+    window.addEventListener("online",()=>setConnected(true));
+    window.addEventListener("offline",()=>setConnected(false));
+  }
 
   if(isAndroid)App.addListener("backButton",({canGoBack})=>{
     const opened=document.querySelector("dialog[open]");
@@ -277,8 +384,17 @@ if(isNative){
       document.body.prepend(banner);
     }
   };
-  showNetworkState((await Network.getStatus()).connected);
-  Network.addListener("networkStatusChange",status=>showNetworkState(status.connected));
+  let networkChanged=false;
+  Network.addListener("networkStatusChange",status=>{
+    networkChanged=true;
+    showNetworkState(status.connected);
+    if(isAndroid)setConnected(status.connected);
+  });
+  const initialNetwork=await Network.getStatus();
+  if(!networkChanged){
+    if(isAndroid)connected=initialNetwork.connected;
+    showNetworkState(initialNetwork.connected);
+  }
 
   document.addEventListener("click",event=>{
     const link=event.target.closest("a[target='_blank']");
